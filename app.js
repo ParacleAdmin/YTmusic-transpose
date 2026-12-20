@@ -189,20 +189,50 @@
     return v;
   }
 
+  const PLAYER_NAME = 'ytTransposePlayer';
+  const YOUTUBE_NAME = 'ytTransposeYouTube';
+  let captureTarget = null; // 'player' | 'youtube' | 'other'
+
+  // 플레이어 창은 메인 화면 오른쪽 위에 작게 띄워서 공유 창을 가리지 않게 함
+  function popupFeatures(w, h) {
+    const sw = screen.availWidth || 1280;
+    const left = (screen.availLeft || 0) + Math.max(0, sw - w - 24);
+    const top = (screen.availTop || 0) + 48;
+    return `popup,width=${w},height=${h},left=${left},top=${top}`;
+  }
+
+  function popupAlive() {
+    try { return !!(popup && !popup.closed); } catch { return false; }
+  }
+
+  // 링크를 열면서 같은 클릭으로 탭 공유 창까지 띄움.
+  // 순서가 중요: getDisplayMedia를 먼저 호출해야(클릭 권한을 소모하지 않음)
+  // 바로 뒤의 window.open이 팝업 차단에 걸리지 않음.
   $('openPlayer').onclick = () => {
     const v = getVideo();
     if (!v) return;
-    ensureAudio();
+    const engine = ensureAudio();
     const url = 'player.html?v=' + encodeURIComponent(v.id) + (v.t ? '&t=' + v.t : '');
-    // 같은 이름의 창을 재사용 → 곡을 바꿔도 오디오 연결이 유지됨
-    popup = window.open(url, 'ytTransposePlayer', 'popup,width=560,height=360');
-    if (!popup) {
-      setStatus('팝업이 차단됐어요. 주소창 오른쪽에서 팝업을 허용해 주세요.', 'err');
+
+    // 이미 플레이어 탭에 연결돼 있으면 곡만 바꿈 (같은 탭이라 연결이 유지됨)
+    if (captureStream && captureTarget === 'player' && popupAlive()) {
+      const p = yt();
+      if (p) p.loadVideoById({ videoId: v.id, startSeconds: v.t || 0 });
+      else popup.location.href = url;
+      setStatus('🎵 곡을 바꿨어요. 연결은 그대로예요.', 'ok');
       return;
     }
-    $('playerControls').classList.remove('hidden');
-    if (!captureStream) {
-      setStatus('플레이어가 열렸어요. 이제 ② “오디오 연결”을 눌러 주세요.', '');
+
+    const capture = canCapture ? requestCapture() : null;
+    popup = window.open(url, PLAYER_NAME, popupFeatures(560, 360));
+    if (!popup) {
+      setStatus('팝업이 차단됐어요. 주소창 오른쪽에서 팝업을 허용한 뒤 다시 눌러 주세요.', 'err');
+    } else {
+      $('playerControls').classList.remove('hidden');
+    }
+    if (capture) {
+      setStatus('공유 창에서 “🎵 …” 플레이어 탭을 고르고 “탭 오디오도 공유”를 켠 뒤 [공유]를 눌러 주세요.', '');
+      attachCapture(capture, engine, 'player');
     }
   };
   urlInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('openPlayer').click(); });
@@ -210,9 +240,16 @@
   $('openYoutube').onclick = () => {
     const v = getVideo();
     if (!v) return;
-    ensureAudio();
-    window.open('https://www.youtube.com/watch?v=' + encodeURIComponent(v.id) + (v.t ? '&t=' + v.t + 's' : ''), '_blank');
-    setStatus('유튜브 탭이 열렸어요. 이 탭으로 돌아와 “오디오 연결”에서 그 유튜브 탭을 고르세요.', '');
+    const engine = ensureAudio();
+    const url = 'https://www.youtube.com/watch?v=' + encodeURIComponent(v.id) + (v.t ? '&t=' + v.t + 's' : '');
+    const capture = canCapture ? requestCapture() : null;
+    // 새 탭이 아닌 작은 창으로 열어야 메인 화면의 공유 창이 가려지지 않음
+    const w = window.open(url, YOUTUBE_NAME, popupFeatures(720, 480));
+    if (!w) setStatus('팝업이 차단됐어요. 주소창 오른쪽에서 팝업을 허용한 뒤 다시 눌러 주세요.', 'err');
+    if (capture) {
+      setStatus('공유 창에서 유튜브 탭을 고르고 “탭 오디오도 공유”를 켠 뒤 [공유]를 눌러 주세요.', '');
+      attachCapture(capture, engine, 'youtube');
+    }
   };
 
   function yt() {
@@ -258,7 +295,7 @@
     if (e.data.type === 'error') {
       const code = e.data.data;
       if (code === 101 || code === 150 || code === 153) {
-        setStatus('이 영상은 임베드가 막혀 있어요. “유튜브에서 직접 열기”를 사용하세요.', 'err');
+        setStatus('이 영상은 임베드가 막혀 있어요. “유튜브에서 직접 열고 연결”을 눌러 주세요.', 'err');
       } else {
         setStatus('플레이어 오류(' + code + '). 링크를 확인해 주세요.', 'err');
       }
@@ -281,33 +318,43 @@
     el.className = 'status' + (cls ? ' ' + cls : '');
   }
 
-  $('connectTab').onclick = async () => {
-    const engineReady = ensureAudio();
+  function requestCapture() {
+    return navigator.mediaDevices.getDisplayMedia({
+      video: { displaySurface: 'browser', frameRate: { ideal: 1, max: 5 } },
+      audio: {
+        suppressLocalAudioPlayback: true, // 원본 탭 소리 끄기 (Chrome 109+)
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+      },
+      preferCurrentTab: false,
+      selfBrowserSurface: 'exclude',
+      surfaceSwitching: 'include',
+      systemAudio: 'exclude',
+      monitorTypeSurfaces: 'exclude',
+    });
+  }
+
+  let pendingCapture = null;
+
+  async function attachCapture(capturePromise, engineReady, target) {
+    pendingCapture = capturePromise;
     let stream;
     try {
-      stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { displaySurface: 'browser', frameRate: { ideal: 1, max: 5 } },
-        audio: {
-          suppressLocalAudioPlayback: true, // 원본 탭 소리 끄기 (Chrome 109+)
-          echoCancellation: false,
-          noiseSuppression: false,
-          autoGainControl: false,
-        },
-        preferCurrentTab: false,
-        selfBrowserSurface: 'exclude',
-        surfaceSwitching: 'include',
-        systemAudio: 'exclude',
-        monitorTypeSurfaces: 'exclude',
-      });
+      stream = await capturePromise;
     } catch (err) {
-      if (err && err.name === 'NotAllowedError') setStatus('공유가 취소됐어요.', 'err');
-      else setStatus('연결 실패: ' + (err && err.message ? err.message : err), 'err');
+      if (pendingCapture !== capturePromise) return;
+      if (err && err.name === 'NotAllowedError') {
+        setStatus('공유가 취소됐어요. “🔗 오디오 연결”로 다시 연결할 수 있어요.', 'err');
+      } else {
+        setStatus('연결 실패: ' + (err && err.message ? err.message : err), 'err');
+      }
       return;
     }
 
     if (stream.getAudioTracks().length === 0) {
       stream.getTracks().forEach((t) => t.stop());
-      setStatus('오디오가 없어요. “탭 오디오도 공유”를 켜고 다시 연결해 주세요.', 'err');
+      setStatus('오디오가 없어요. “탭 오디오도 공유”를 켜고 “🔗 오디오 연결”로 다시 연결해 주세요.', 'err');
       return;
     }
 
@@ -321,6 +368,7 @@
 
     disconnectCapture(false);
     captureStream = stream;
+    captureTarget = target;
     captureSource = ctx.createMediaStreamSource(new MediaStream(stream.getAudioTracks()));
     captureSource.connect(shifter);
 
@@ -332,6 +380,12 @@
     setStatus('✅ 연결됨' + (label ? ` (${label})` : '') + ' — 키를 바꿔 보세요!', 'ok');
     $('connectTab').classList.add('hidden');
     $('disconnectTab').classList.remove('hidden');
+  }
+
+  // 수동 연결 (공유를 취소했거나 다른 탭을 연결하고 싶을 때)
+  $('connectTab').onclick = () => {
+    const engine = ensureAudio();
+    attachCapture(requestCapture(), engine, popupAlive() ? 'player' : 'other');
   };
 
   function disconnectCapture(showMsg) {
@@ -339,6 +393,7 @@
     if (captureStream) captureStream.getTracks().forEach((t) => t.stop());
     captureSource = null;
     captureStream = null;
+    captureTarget = null;
     $('connectTab').classList.remove('hidden');
     $('disconnectTab').classList.add('hidden');
     if (showMsg) setStatus('연결 안 됨', '');

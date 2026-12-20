@@ -39,13 +39,6 @@ header h1 { margin: 0 0 4px; font-size: 1.7rem; }
 
 .hidden { display: none !important; }
 
-.step { display: flex; gap: 12px; margin-bottom: 16px; }
-.step:last-of-type { margin-bottom: 0; }
-.step-num {
-  flex: 0 0 28px; height: 28px; border-radius: 50%; background: var(--accent);
-  color: #fff; font-weight: 700; display: grid; place-items: center; font-size: .9rem;
-}
-.step-body { flex: 1; min-width: 0; }
 
 .label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 6px; }
 
@@ -133,3 +126,7 @@ footer { text-align: center; color: var(--muted); font-size: .8rem; margin-top: 
   .grid { grid-template-columns: 1fr; }
   .key-main { gap: 14px; }
 }
+
+.status-row { margin-top: 16px; padding: 10px 12px; background: #0f1218; border: 1px solid var(--line); border-radius: 10px; }
+.status-row .spacer { flex: 1; }
+.btn.small { padding: 6px 10px; font-size: .85rem; }

@@ -61,7 +61,7 @@
             notifyOpener('error', e.data);
             if (e.data === 101 || e.data === 150 || e.data === 153) {
               showMessage('이 영상은 다른 사이트에서의 재생(임베드)이 막혀 있어요.<br>' +
-                '메인 페이지의 <b>“유튜브에서 직접 열기”</b>를 사용하세요.<br><br>' +
+                '메인 페이지의 <b>“유튜브에서 직접 열고 연결”</b>을 눌러 주세요.<br><br>' +
                 '<a href="https://www.youtube.com/watch?v=' + encodeURIComponent(videoId) + '">유튜브에서 열기</a>');
             }
           },
