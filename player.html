@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>🎵 키 변환 플레이어</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; color: #ddd; font-family: system-ui, sans-serif; }
+    #player { position: fixed; inset: 0; width: 100%; height: 100%; }
+    #msg { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+           text-align: center; padding: 24px; line-height: 1.6; }
+    #msg a { color: #7dd3fc; }
+  </style>
+</head>
+<body>
+  <div id="player"></div>
+  <div id="msg"></div>
+  <script>
+    // 메인 페이지(opener)가 이 창의 window.ytPlayer 를 직접 제어합니다.
+    const params = new URLSearchParams(location.search);
+    const videoId = params.get('v');
+    const start = parseInt(params.get('t') || '0', 10) || 0;
+    window.ytReady = false;
+    window.ytError = null;
+
+    function notifyOpener(type, data) {
+      try {
+        if (window.opener && !window.opener.closed) {
+          window.opener.postMessage({ source: 'yt-transpose-player', type, data }, location.origin);
+        }
+      } catch (e) { /* ignore */ }
+    }
+
+    function showMessage(html) {
+      const m = document.getElementById('msg');
+      m.innerHTML = html;
+      m.style.display = 'flex';
+    }
+
+    if (!videoId) {
+      showMessage('영상 ID가 없습니다. 메인 페이지에서 유튜브 링크를 넣고 다시 열어주세요.');
+    } else {
+      const tag = document.createElement('script');
+      tag.src = 'https://www.youtube.com/iframe_api';
+      document.head.appendChild(tag);
+    }
+
+    window.onYouTubeIframeAPIReady = function () {
+      window.ytPlayer = new YT.Player('player', {
+        videoId,
+        playerVars: { autoplay: 1, start, playsinline: 1, rel: 0 },
+        events: {
+          onReady: (e) => {
+            window.ytReady = true;
+            try { document.title = '🎵 ' + (e.target.getVideoData().title || '키 변환 플레이어'); } catch (_) {}
+            notifyOpener('ready');
+          },
+          onStateChange: (e) => notifyOpener('state', e.data),
+          onError: (e) => {
+            window.ytError = e.data;
+            notifyOpener('error', e.data);
+            if (e.data === 101 || e.data === 150 || e.data === 153) {
+              showMessage('이 영상은 다른 사이트에서의 재생(임베드)이 막혀 있어요.<br>' +
+                '메인 페이지의 <b>“유튜브에서 직접 열기”</b>를 사용하세요.<br><br>' +
+                '<a href="https://www.youtube.com/watch?v=' + encodeURIComponent(videoId) + '">유튜브에서 열기</a>');
+            }
+          },
+        },
+      });
+    };
+  </script>
+</body>
+</html>
