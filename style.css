@@ -136,3 +136,4 @@ footer { text-align: center; color: var(--muted); font-size: .8rem; margin-top: 
 .soundcheck { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; padding: 10px 12px;
               border: 1px solid var(--accent); border-radius: 10px; background: rgba(255, 77, 94, .08); }
 .soundcheck span { flex: 1; min-width: 160px; font-weight: 600; }
+.help a { color: #7dd3fc; }

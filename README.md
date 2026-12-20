@@ -43,6 +43,45 @@
 다른 사이트 재생이 막힌 영상(“동영상을 재생할 수 없음”)은 **유튜브에서 직접 열기**로 유튜브 탭을 연 뒤,
 이 페이지로 돌아와 **🔗 오디오 연결**을 누르고 그 유튜브 탭을 고르면 됩니다.
 
+## 공유 창 자동으로 넘기기 (선택)
+
+웹페이지는 브라우저의 공유 창을 대신 누를 수 없습니다. 대신 Chrome을 **자동 선택 옵션**으로 실행하면
+공유 창 없이 바로 연결됩니다. 연결을 기다리는 동안 이 앱의 탭 제목에 `YT Transpose`가 붙는데,
+Chrome이 이 글자가 들어간 탭을 자동으로 골라 줍니다.
+
+**별도 프로필로 실행하는 전용 바로가기**를 만드는 것을 권합니다. 평소 쓰는 Chrome을 닫을 필요가 없고,
+옵션이 이 바로가기로 연 창에만 적용됩니다.
+
+### Windows
+
+1. 바탕화면 빈 곳을 오른쪽 클릭 → **새로 만들기 → 바로 가기**
+2. 항목 위치에 아래 한 줄을 그대로 붙여넣기 (Edge는 앞부분을 `"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"`로 바꾸세요)
+
+   ```
+   "C:\Program Files\Google\Chrome\Application\chrome.exe" --user-data-dir="%LOCALAPPDATA%\YTTranspose" --auto-select-tab-capture-source-by-title="YT Transpose" "https://paracleadmin.github.io/YTmusic-transpose/?engine"
+   ```
+
+3. 이름을 `유튜브 키 변환기`로 정하고 **마침**.
+
+### Mac
+
+터미널에서 실행:
+
+```bash
+open -na "Google Chrome" --args --user-data-dir="$HOME/Library/Application Support/YTTranspose" --auto-select-tab-capture-source-by-title="YT Transpose" "https://paracleadmin.github.io/YTmusic-transpose/?engine"
+```
+
+### 처음 한 번
+
+- 새 프로필이라 처음에는 **팝업 차단**이 뜹니다. 주소창 오른쪽 아이콘에서 이 사이트의 팝업을 허용해 주세요.
+- 주소 끝의 `?engine`은 엔진 창 방식으로 고정하는 설정입니다 (자동 선택은 엔진 창 방식에서 동작합니다).
+
+### 주의
+
+- 이 옵션은 Chrome의 개발·테스트용 기능이라 버전에 따라 동작하지 않을 수 있습니다.
+- 옵션을 켠 창에서는 **다른 사이트가 공유를 요청해도** 제목에 `YT Transpose`가 들어간 탭이 묻지 않고 공유됩니다.
+  표시는 연결을 기다리는 동안에만 붙지만, 이 바로가기는 이 앱을 쓸 때만 사용하세요.
+
 ## 동작 원리
 
 유튜브 영상의 오디오는 보안 정책(교차 출처) 때문에 웹페이지가 직접 가공할 수 없습니다. 그래서:

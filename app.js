@@ -10,6 +10,8 @@
     { semi: 0, cents: 0, volume: 100, quality: '2048,4', origKey: '', mode: '', url: '', bypass: false, inPage: true, inPageOk: false },
     safeParse(localStorage.getItem(STORE))
   );
+  // 주소에 ?engine 이 있으면 엔진 창 방식으로 고정 (자동 선택용 바로가기에서 사용)
+  if (new URLSearchParams(location.search).has('engine')) settings.inPage = false;
   function safeParse(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
   const channel = new BroadcastChannel('yt-transpose');
   function save() {
@@ -189,7 +191,9 @@
   const urlInput = $('ytUrl');
   urlInput.value = settings.url || '';
   const BASE_TITLE = document.title;
-  const PICK_TITLE = '👉 이 탭을 선택하세요 — 유튜브 키 변환기';
+  // 연결을 기다리는 동안에만 붙는 영문 표시: Chrome 실행 옵션
+  // --auto-select-tab-capture-source-by-title="YT Transpose" 로 공유 창 자동 선택 가능 (README 참고)
+  const PICK_TITLE = '👉 이 탭을 선택하세요 — 유튜브 키 변환기 · YT Transpose';
   const ENGINE_NAME = 'ytTransposeEngine';
   const canCapture = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
 
