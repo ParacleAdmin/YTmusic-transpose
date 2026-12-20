@@ -7,7 +7,7 @@
 
   // ---------- 설정 저장/불러오기 ----------
   const settings = Object.assign(
-    { semi: 0, cents: 0, volume: 100, quality: '2048,4', origKey: '', mode: '', url: '', bypass: false },
+    { semi: 0, cents: 0, volume: 100, quality: '2048,4', origKey: '', mode: '', url: '', bypass: false, inPage: true },
     safeParse(localStorage.getItem(STORE))
   );
   function safeParse(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
@@ -94,6 +94,9 @@
     $('origKey').value = settings.origKey;
     $('mode').value = settings.mode;
     $('bypass').checked = !!settings.bypass;
+    $('inPage').checked = !!settings.inPage;
+    $('hintInPage').classList.toggle('hidden', !settings.inPage);
+    $('hintEngine').classList.toggle('hidden', !!settings.inPage);
 
     if (settings.origKey === '') {
       $('newKey').textContent = '-';
@@ -311,6 +314,7 @@
 
   function setEngineState(state, extra) {
     engineState = state;
+    if (inPageStream) return; // 같은 창 모드로 연결돼 있으면 화면은 그대로
     const connected = state === 'connected';
     $('connectTab').classList.toggle('hidden', connected);
     $('disconnectTab').classList.toggle('hidden', !connected);
@@ -358,22 +362,137 @@
   }, 1000);
 
   // 링크 열기 = 영상 재생 + (연결 안 돼 있으면) 엔진 창 열기 → 공유 창 자동 표시
+  // ---------- 같은 창 모드 (실험) ----------
+  // 이 탭이 자기 자신을 캡처: 유튜브 원본 소리는 끄고(suppressLocalAudioPlayback),
+  // 이 페이지가 내는 변환된 소리는 캡처에서 빼서(restrictOwnAudio) 그대로 들리게 함.
+  // Chrome이 restrictOwnAudio를 실제로 적용하지 않으면 엔진 창 방식으로 자동 전환.
+  let inPageStream = null;
+  let inPageSource = null;
+
+  function setConnectedUi(connected) {
+    $('connectTab').classList.toggle('hidden', connected);
+    $('disconnectTab').classList.toggle('hidden', !connected);
+  }
+
+  function stopInPage(showMsg) {
+    if (inPageSource) { try { inPageSource.disconnect(); } catch { /* ignore */ } }
+    if (inPageStream) inPageStream.getTracks().forEach((t) => t.stop());
+    const was = !!inPageStream;
+    inPageSource = null;
+    inPageStream = null;
+    if (was) {
+      setConnectedUi(false);
+      if (showMsg) setStatus('공유가 끝났어요. “🔗 오디오 연결”로 다시 연결할 수 있어요.', '');
+    }
+  }
+
+  async function startInPage() {
+    const engineReady = ensureAudio();
+    setStatus('공유 창에서 [공유]를 눌러 주세요. (같은 창 모드 · 실험)', '');
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { displaySurface: 'browser', frameRate: { ideal: 1, max: 5 } },
+        audio: {
+          suppressLocalAudioPlayback: true,
+          restrictOwnAudio: true,
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+        },
+        preferCurrentTab: true,
+        selfBrowserSurface: 'include',
+        surfaceSwitching: 'exclude',
+        systemAudio: 'exclude',
+        monitorTypeSurfaces: 'exclude',
+      });
+    } catch (err) {
+      if (err && err.name === 'NotAllowedError') setStatus('공유가 취소됐어요. “🔗 오디오 연결”로 다시 연결할 수 있어요.', 'err');
+      else setStatus('연결 실패: ' + (err && err.message ? err.message : err), 'err');
+      return;
+    }
+
+    const track = stream.getAudioTracks()[0];
+    if (!track) {
+      stream.getTracks().forEach((t) => t.stop());
+      setStatus('오디오가 없어요. “탭 오디오도 공유”를 켜고 “🔗 오디오 연결”을 눌러 주세요.', 'err');
+      return;
+    }
+
+    if (track.getSettings().restrictOwnAudio !== true) {
+      // 이 Chrome에서는 같은 창 모드가 안 됨 → 다음부터 엔진 창 방식 사용
+      stream.getTracks().forEach((t) => t.stop());
+      settings.inPage = false;
+      save();
+      render();
+      setStatus('이 Chrome은 같은 창 모드를 아직 지원하지 않아요. 엔진 창 방식으로 바꿨으니 “🔗 오디오 연결”을 한 번 더 눌러 주세요.', 'err');
+      $('connectTab').focus();
+      return;
+    }
+
+    try {
+      await engineReady;
+    } catch (err) {
+      stream.getTracks().forEach((t) => t.stop());
+      setStatus('오디오 엔진을 시작하지 못했어요: ' + err.message, 'err');
+      return;
+    }
+    if (ctx.state !== 'running') { try { await ctx.resume(); } catch { /* ignore */ } }
+    if (engineAlive()) channel.postMessage({ from: 'app', type: 'stop' });
+
+    stopInPage(false);
+    inPageStream = stream;
+    inPageSource = ctx.createMediaStreamSource(new MediaStream([track]));
+    inPageSource.connect(shifter);
+    stream.getTracks().forEach((t) => t.addEventListener('ended', () => {
+      if (inPageStream === stream) stopInPage(true);
+    }));
+    setConnectedUi(true);
+    setStatus('✅ 연결됨 (같은 창 모드 · 실험). 소리가 두 번 들리거나 안 들리면 “같은 창 모드”를 끄고 다시 연결하세요.', 'ok');
+  }
+
+  function isConnected() {
+    return !!inPageStream || (engineState === 'connected' && engineAlive() && engineTarget === 'app');
+  }
+
+  function connect() {
+    if (!canCapture) return;
+    if (settings.inPage) startInPage();
+    else startEngine('app');
+  }
+
   $('openPlayer').onclick = () => {
     const v = getVideo();
     if (!v) return;
     playVideo(v);
-    if (engineState === 'connected' && engineAlive() && engineTarget === 'app') {
+    if (isConnected()) {
       setStatus('🎵 곡을 바꿨어요. 연결은 그대로예요.', 'ok');
       return;
     }
-    if (canCapture) startEngine('app');
+    connect();
   };
   urlInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('openPlayer').click(); });
 
-  $('connectTab').onclick = () => { if (canCapture) startEngine(engineTarget === 'youtube' ? 'youtube' : 'app'); };
+  $('connectTab').onclick = () => {
+    if (!canCapture) return;
+    // 유튜브 탭(다른 탭)은 같은 창 모드로 캡처할 수 없으므로 엔진 창 사용
+    if (engineTarget === 'youtube') startEngine('youtube');
+    else connect();
+  };
   $('disconnectTab').onclick = () => {
+    if (inPageStream) {
+      stopInPage(false);
+      setStatus('연결 안 됨', '');
+      return;
+    }
     channel.postMessage({ from: 'app', type: 'stop' });
     setEngineState('closed');
+  };
+
+  $('inPage').onchange = () => {
+    settings.inPage = $('inPage').checked;
+    save();
+    render();
   };
 
   // 임베드가 막힌 영상: 유튜브를 새 탭으로 열고, 이 탭으로 돌아와 연결
@@ -395,6 +514,10 @@
   // 메인 탭이 캡처 중이면 이 탭 소리가 꺼져 있으므로, 파일 재생 시 엔진을 멈춤
   function leaveYouTubeMode() {
     if (player && playerReady) player.pauseVideo();
+    if (inPageStream) {
+      stopInPage(false);
+      setStatus('연결 안 됨', '');
+    }
     if (engineAlive() && engineTarget === 'app') {
       channel.postMessage({ from: 'app', type: 'stop' });
       setEngineState('closed');
@@ -432,6 +555,9 @@
     drop.classList.remove('over');
   }));
   drop.addEventListener('drop', (e) => loadFile(e.dataTransfer.files[0]));
+
+  // 진단용 (개발자 도구에서 확인)
+  window.__app = { ctx: () => ctx, output: () => gain, mode: () => (inPageStream ? 'inpage' : engineState) };
 
   render();
 })();
