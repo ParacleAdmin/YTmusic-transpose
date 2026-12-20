@@ -281,8 +281,9 @@
   }
 
   function engineFeatures() {
-    const w = 600;
-    const h = 600;
+    // Chrome 공유 창(약 610×615)이 잘리지 않도록 넉넉하게
+    const w = Math.min(760, (screen.availWidth || 1280) - 40);
+    const h = Math.min(760, (screen.availHeight || 800) - 60);
     const sw = screen.availWidth || 1280;
     const left = (screen.availLeft || 0) + Math.max(0, sw - w - 24);
     const top = (screen.availTop || 0) + 40;
