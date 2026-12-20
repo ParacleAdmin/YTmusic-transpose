@@ -19,16 +19,16 @@
 
 1. **PC용 Chrome 또는 Edge**에서 페이지를 엽니다.
 2. 유튜브 링크를 넣고 **▶ 열고 연결** (또는 Enter).
-   → 영상이 페이지 안에서 재생되고, 작은 **변환 엔진 창**과 **공유 창**이 자동으로 뜹니다.
-3. 공유 창에서 **Chrome 탭** → **“👉 이 탭을 선택하세요”** 탭을 고르고 **“탭 오디오도 공유”**를 켠 뒤 **공유**.
-4. 끝! 원래 소리는 꺼지고 변환된 소리만 들립니다. `+` / `−` 로 키를 바꾸세요. 엔진 창은 최소화해 두면 됩니다.
+   → 영상이 페이지 안에서 재생되고, **“이 탭을 공유할까요?”** 창과 화면 구석의 작은 **변환 엔진 창**이 뜹니다.
+3. **[허용]** 한 번만 누르면 끝! (“탭 오디오”가 켜져 있어야 합니다. 기본으로 켜져 있어요.)
+4. 원래 소리는 꺼지고 엔진 창에서 변환된 소리가 나옵니다. `+` / `−` 로 키를 바꾸세요. 엔진 창은 최소화해 두면 됩니다.
 
 > 한 번 연결하면 다른 링크를 넣고 **▶ 열고 연결**을 눌러도 곡만 바뀌고 연결은 그대로 유지됩니다.
 >
 > 공유 창을 아예 없앨 수는 없습니다. 브라우저 보안 규칙상 탭 소리를 가져올 때는 사용자가 직접 허락해야 하기 때문입니다.
 > 처음에 팝업이 차단되면 주소창 오른쪽 아이콘에서 이 사이트의 팝업을 허용해 주세요.
 
-### 같은 창 모드 (실험, 기본 켜짐)
+### 같은 창 모드 (실험, 기본 꺼짐)
 
 새 창 없이 이 화면 안에서 바로 변환하는 방식입니다. 공유 창도 “이 탭 공유”만 허용하면 됩니다.
 페이지가 자기 탭을 캡처하면서, Chrome의 새 옵션 `restrictOwnAudio`로 **페이지가 내는 변환된 소리는 캡처에서 빼고**
@@ -45,9 +45,8 @@
 
 ## 공유 창 자동으로 넘기기 (선택)
 
-웹페이지는 브라우저의 공유 창을 대신 누를 수 없습니다. 대신 Chrome을 **자동 선택 옵션**으로 실행하면
-공유 창 없이 바로 연결됩니다. 연결을 기다리는 동안 이 앱의 탭 제목에 `YT Transpose`가 붙는데,
-Chrome이 이 글자가 들어간 탭을 자동으로 골라 줍니다.
+웹페이지는 브라우저의 공유 창을 대신 누를 수 없습니다. 대신 Chrome을 **자동 허용 옵션**
+(`--auto-accept-this-tab-capture`)으로 실행하면 [허용]도 누를 필요 없이 바로 연결됩니다.
 
 **별도 프로필로 실행하는 전용 바로가기**를 만드는 것을 권합니다. 평소 쓰는 Chrome을 닫을 필요가 없고,
 옵션이 이 바로가기로 연 창에만 적용됩니다.
@@ -58,7 +57,7 @@ Chrome이 이 글자가 들어간 탭을 자동으로 골라 줍니다.
 2. 항목 위치에 아래 한 줄을 그대로 붙여넣기 (Edge는 앞부분을 `"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"`로 바꾸세요)
 
    ```
-   "C:\Program Files\Google\Chrome\Application\chrome.exe" --user-data-dir="%LOCALAPPDATA%\YTTranspose" --auto-select-tab-capture-source-by-title="YT Transpose" "https://paracleadmin.github.io/YTmusic-transpose/?engine"
+   "C:\Program Files\Google\Chrome\Application\chrome.exe" --user-data-dir="%LOCALAPPDATA%\YTTranspose" --auto-accept-this-tab-capture "https://paracleadmin.github.io/YTmusic-transpose/?engine"
    ```
 
 3. 이름을 `유튜브 키 변환기`로 정하고 **마침**.
@@ -68,26 +67,26 @@ Chrome이 이 글자가 들어간 탭을 자동으로 골라 줍니다.
 터미널에서 실행:
 
 ```bash
-open -na "Google Chrome" --args --user-data-dir="$HOME/Library/Application Support/YTTranspose" --auto-select-tab-capture-source-by-title="YT Transpose" "https://paracleadmin.github.io/YTmusic-transpose/?engine"
+open -na "Google Chrome" --args --user-data-dir="$HOME/Library/Application Support/YTTranspose" --auto-accept-this-tab-capture "https://paracleadmin.github.io/YTmusic-transpose/?engine"
 ```
 
 ### 처음 한 번
 
 - 새 프로필이라 처음에는 **팝업 차단**이 뜹니다. 주소창 오른쪽 아이콘에서 이 사이트의 팝업을 허용해 주세요.
-- 주소 끝의 `?engine`은 엔진 창 방식으로 고정하는 설정입니다 (자동 선택은 엔진 창 방식에서 동작합니다).
+- 주소 끝의 `?engine`은 엔진 창 방식으로 고정하는 설정입니다.
 
 ### 주의
 
 - 이 옵션은 Chrome의 개발·테스트용 기능이라 버전에 따라 동작하지 않을 수 있습니다.
-- 옵션을 켠 창에서는 **다른 사이트가 공유를 요청해도** 제목에 `YT Transpose`가 들어간 탭이 묻지 않고 공유됩니다.
-  표시는 연결을 기다리는 동안에만 붙지만, 이 바로가기는 이 앱을 쓸 때만 사용하세요.
+- 옵션을 켠 창에서는 **어떤 사이트든 “자기 탭” 공유를 요청하면 묻지 않고 허용**됩니다 (다른 탭은 해당 없음).
+  이 바로가기는 이 앱을 쓸 때만 사용하세요.
 
 ## 동작 원리
 
 유튜브 영상의 오디오는 보안 정책(교차 출처) 때문에 웹페이지가 직접 가공할 수 없습니다. 그래서:
 
-1. 변환 엔진 창이 `getDisplayMedia()`로 메인 탭(유튜브 영상이 재생되는 탭)의 **오디오를 캡처**하고
-   (`suppressLocalAudioPlayback`으로 메인 탭의 원본 소리는 음소거)
+1. 메인 탭이 `getDisplayMedia({ preferCurrentTab: true })`로 **자기 자신의 오디오를 캡처**하고
+   (`suppressLocalAudioPlayback`으로 메인 탭의 원본 소리는 음소거), 그 스트림을 엔진 창에 넘기면
 2. 엔진 창의 `AudioWorklet`에서 **위상 보코더(피크 이동 + 위상 고정, Laroche–Dolson 방식)**로 피치를 바꾼 뒤
 3. 엔진 창에서 스피커로 내보냅니다. (소리를 내는 창이 캡처되는 탭과 달라야 원본만 꺼지고 변환된 소리는 들리기 때문에 창이 따로 있습니다.)
 

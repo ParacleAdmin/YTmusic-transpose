@@ -32,6 +32,11 @@
       <p class="hint">공유 창의 탭 목록이 잘려 안 보이면 이 창을 <b>최대화(□)</b>하세요.</p>
     </div>
 
+    <div id="vRelay" class="hidden">
+      <p class="big">메인 화면의 공유 창에서 <b>[허용]</b>을 눌러 주세요.</p>
+      <p class="hint">허용하면 이 창에서 키가 바뀐 소리가 나와요.</p>
+    </div>
+
     <div id="vRetry" class="hidden">
       <p id="retryMsg" class="big">공유가 취소됐어요.</p>
       <button id="retry" class="btn primary">🔗 탭 선택하기</button>
@@ -54,7 +59,10 @@
     const $ = (id) => document.getElementById(id);
     const STORE = 'yt-transpose-settings';
     const channel = new BroadcastChannel('yt-transpose');
-    const target = new URLSearchParams(location.search).get('target') || 'app';
+    const params = new URLSearchParams(location.search);
+    const target = params.get('target') || 'app';
+    // relay: 메인 탭이 자기 자신을 캡처해서 스트림을 넘겨줌 (이 창은 공유를 요청하지 않음)
+    const relay = params.has('relay');
 
     if (target === 'youtube') {
       $('pickLine').innerHTML = '방금 연 <b>유튜브 탭</b>을 고른 뒤';
@@ -107,7 +115,7 @@
     }
 
     function show(view) {
-      ['vWaiting', 'vRetry', 'vConnected'].forEach((v) => $(v).classList.toggle('hidden', v !== view));
+      ['vWaiting', 'vRelay', 'vRetry', 'vConnected'].forEach((v) => $(v).classList.toggle('hidden', v !== view));
     }
 
     function stopCapture() {
@@ -170,6 +178,10 @@
         return;
       }
 
+      await attachStream(s);
+    }
+
+    async function attachStream(s) {
       await audioReady;
       if (ctx.state !== 'running') { try { await ctx.resume(); } catch (_) {} }
       stopCapture();
@@ -179,7 +191,8 @@
       s.getTracks().forEach((t) => t.addEventListener('ended', () => {
         if (stream !== s) return;
         stopCapture();
-        $('retryMsg').textContent = '공유가 끝났어요.';
+        $('retryMsg').textContent = relay ? '공유가 끝났어요. 메인 화면에서 다시 연결해 주세요.' : '공유가 끝났어요.';
+        $('retry').classList.toggle('hidden', relay);
         show('vRetry');
         send('ended');
       }));
@@ -219,8 +232,15 @@
     // 진단용 (개발자 도구에서 확인)
     window.__engine = { ctx, output: () => gain, state: () => (stream ? 'connected' : picking ? 'waiting' : 'idle') };
 
-    // 창이 열리자마자 공유 창 띄우기
-    pick();
+    // 메인 탭이 넘겨준 스트림 연결
+    window.__engineAttach = (s) => attachStream(s);
+
+    if (relay) {
+      show('vRelay');
+    } else {
+      // 창이 열리자마자 공유 창 띄우기 (다른 탭을 캡처하는 경우)
+      pick();
+    }
   })();
   </script>
 </body>

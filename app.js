@@ -7,7 +7,7 @@
 
   // ---------- 설정 저장/불러오기 ----------
   const settings = Object.assign(
-    { semi: 0, cents: 0, volume: 100, quality: '2048,4', origKey: '', mode: '', url: '', bypass: false, inPage: true, inPageOk: false },
+    { semi: 0, cents: 0, volume: 100, quality: '2048,4', origKey: '', mode: '', url: '', bypass: false, inPage: false, inPageOk: false },
     safeParse(localStorage.getItem(STORE))
   );
   // 주소에 ?engine 이 있으면 엔진 창 방식으로 고정 (자동 선택용 바로가기에서 사용)
@@ -192,7 +192,7 @@
   urlInput.value = settings.url || '';
   const BASE_TITLE = document.title;
   // 연결을 기다리는 동안에만 붙는 영문 표시: Chrome 실행 옵션
-  // --auto-select-tab-capture-source-by-title="YT Transpose" 로 공유 창 자동 선택 가능 (README 참고)
+  // --auto-select-tab-capture-source-by-title="YT Transpose" 로 자동 선택 가능 (다른 탭을 고르는 경우에만 사용)
   const PICK_TITLE = '👉 이 탭을 선택하세요 — 유튜브 키 변환기 · YT Transpose';
   const ENGINE_NAME = 'ytTransposeEngine';
   const canCapture = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
@@ -295,6 +295,80 @@
   }
 
   // 엔진 창을 열면, 엔진 창이 열리자마자 공유 창을 띄움
+  // ---------- 기본 방식: 이 탭이 자기 자신을 캡처 → 소리는 엔진 창에서 ----------
+  // 자기 탭 캡처라 Chrome이 탭 목록 없이 “이 탭 공유 [허용]”만 물어봄.
+  // 캡처한 오디오는 엔진 창으로 넘겨서 엔진 창이 소리를 냄 (이 탭은 원본 음소거).
+  const SELF_CAPTURE = {
+    video: { displaySurface: 'browser', frameRate: { ideal: 1, max: 5 } },
+    audio: {
+      suppressLocalAudioPlayback: true,
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+    },
+    preferCurrentTab: true,
+    selfBrowserSurface: 'include',
+    surfaceSwitching: 'exclude',
+    systemAudio: 'exclude',
+    monitorTypeSurfaces: 'exclude',
+  };
+
+  function smallEngineFeatures() {
+    const w = 380;
+    const h = 300;
+    const left = (screen.availLeft || 0) + Math.max(0, (screen.availWidth || 1280) - w - 24);
+    const top = (screen.availTop || 0) + Math.max(0, (screen.availHeight || 800) - h - 48);
+    return `popup,width=${w},height=${h},left=${left},top=${top}`;
+  }
+
+  async function waitForEngineAttach(win, ms) {
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+      try { if (win && !win.closed && typeof win.__engineAttach === 'function') return true; } catch { /* 로딩 중 */ }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return false;
+  }
+
+  // 반드시 클릭 처리 안에서 호출 (공유 요청을 먼저 하고, 그다음 엔진 창을 엶)
+  function startRelay() {
+    engineTarget = 'app';
+    const capture = navigator.mediaDevices.getDisplayMedia(SELF_CAPTURE);
+    let win = engineAlive() ? engineWin : null;
+    if (win) {
+      try {
+        if (!win.location.search.includes('relay')) win.location.href = 'engine.html?relay';
+      } catch { /* ignore */ }
+    } else {
+      win = window.open('engine.html?relay', ENGINE_NAME, smallEngineFeatures());
+    }
+    if (!win) {
+      capture.then((s) => s.getTracks().forEach((t) => t.stop()), () => {});
+      setStatus('팝업이 차단됐어요. 주소창 오른쪽에서 이 사이트의 팝업을 허용한 뒤 다시 눌러 주세요.', 'err');
+      return false;
+    }
+    engineWin = win;
+    setEngineState('relaywait');
+
+    capture.then(async (stream) => {
+      if (stream.getAudioTracks().length === 0) {
+        stream.getTracks().forEach((t) => t.stop());
+        setEngineState('noaudio');
+        return;
+      }
+      if (!(await waitForEngineAttach(win, 8000))) {
+        stream.getTracks().forEach((t) => t.stop());
+        setEngineState('error', { message: '엔진 창이 열리지 않았어요' });
+        return;
+      }
+      win.__engineAttach(stream);
+    }, (err) => {
+      try { if (!win.closed && engineState !== 'connected') win.close(); } catch { /* ignore */ }
+      setEngineState(err && err.name === 'NotAllowedError' ? 'cancelled' : 'error', { message: err && err.message });
+    });
+    return true;
+  }
+
   function startEngine(target) {
     engineTarget = target;
     if (target === 'app') document.title = PICK_TITLE;
@@ -325,6 +399,9 @@
     $('disconnectTab').classList.toggle('hidden', !connected);
     if (state !== 'waiting') document.title = BASE_TITLE;
     switch (state) {
+      case 'relaywait':
+        setStatus('공유 창에서 [허용]을 눌러 주세요. (“탭 오디오”가 켜져 있어야 해요)', '');
+        break;
       case 'waiting':
         if (engineTarget === 'app') document.title = PICK_TITLE;
         setStatus(engineTarget === 'youtube'
@@ -360,13 +437,23 @@
     if (d.from !== 'engine' || d.type !== 'status') return;
     if (d.target) engineTarget = d.target;
     if (d.state === 'waiting') channel.postMessage({ from: 'app', type: 'settings', settings });
-    setEngineState(d.state === 'closed' ? 'closed' : d.state, d);
+    if (d.state === 'closed') { engineClosed(); return; }
+    setEngineState(d.state, d);
   };
+
+  // 엔진 창이 닫힘: 취소/오류 안내는 지우지 않고 유지
+  function engineClosed() {
+    if (['cancelled', 'error', 'noaudio'].includes(engineState)) {
+      engineState = 'closed';
+      return;
+    }
+    if (engineState !== 'closed') setEngineState('closed');
+  }
 
   setInterval(() => {
     if (engineWin && !engineAlive()) {
       engineWin = null;
-      if (engineState !== 'closed') setEngineState('closed');
+      engineClosed();
     }
   }, 1000);
 
@@ -396,7 +483,7 @@
     settings.inPage = false;
     save();
     render();
-    if (startEngine('app')) {
+    if (startRelay()) {
       setStatus('이 Chrome은 같은 창 모드에서 소리가 꺼져요. 엔진 창 방식으로 바꿨어요 — 공유 창에서 “👉 이 탭을 선택하세요” 탭을 고르세요.', '');
     }
   };
@@ -492,7 +579,7 @@
   function connect() {
     if (!canCapture) return;
     if (settings.inPage) startInPage();
-    else startEngine('app');
+    else startRelay();
   }
 
   $('openPlayer').onclick = () => {
