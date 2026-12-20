@@ -39,6 +39,7 @@
     <div id="vConnected" class="hidden">
       <p class="big ok">✅ 변환 중</p>
       <p class="hint">이 창은 <b>최소화</b>해도 돼요. 닫으면 변환이 멈춰요.<br>키 조절은 메인 화면에서 하세요.</p>
+      <p id="unmuteBox" class="hidden"><button id="unmute" class="btn primary">🔊 소리 켜기</button></p>
       <div class="row">
         <button id="other" class="btn small">다른 탭 선택</button>
         <button id="stop" class="btn small">변환 끝내기</button>
@@ -169,10 +170,22 @@
       }));
 
       show('vConnected');
+      // 브라우저가 이 창의 소리 재생을 막았으면 버튼으로 켜게 함
+      $('unmuteBox').classList.toggle('hidden', ctx.state === 'running');
       send('connected', { audioState: ctx.state });
       try { window.resizeTo(400, 300); } catch (_) {}
     }
 
+    $('unmute').onclick = async () => {
+      try { await ctx.resume(); } catch (_) {}
+      $('unmuteBox').classList.toggle('hidden', ctx.state === 'running');
+      if (stream) send('connected', { audioState: ctx.state });
+    };
+    ctx.addEventListener('statechange', () => {
+      if (!stream) return;
+      $('unmuteBox').classList.toggle('hidden', ctx.state === 'running');
+      send('connected', { audioState: ctx.state });
+    });
     $('retry').onclick = () => { ctx.resume(); pick(); };
     $('other').onclick = () => { ctx.resume(); pick(); };
     $('stop').onclick = () => { stopCapture(); send('closed'); window.close(); };
@@ -183,7 +196,7 @@
       if (d.type === 'settings') applySettings(d.settings || {});
       else if (d.type === 'reselect') pick();
       else if (d.type === 'stop') { stopCapture(); send('closed'); window.close(); }
-      else if (d.type === 'ping') send(stream ? 'connected' : (picking ? 'waiting' : 'idle'));
+      else if (d.type === 'ping') send(stream ? 'connected' : (picking ? 'waiting' : 'idle'), { audioState: ctx.state });
     };
 
     window.addEventListener('pagehide', () => { stopCapture(); send('closed'); });

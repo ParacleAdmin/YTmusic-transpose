@@ -7,7 +7,7 @@
 
   // ---------- 설정 저장/불러오기 ----------
   const settings = Object.assign(
-    { semi: 0, cents: 0, volume: 100, quality: '2048,4', origKey: '', mode: '', url: '', bypass: false, inPage: true },
+    { semi: 0, cents: 0, volume: 100, quality: '2048,4', origKey: '', mode: '', url: '', bypass: false, inPage: true, inPageOk: false },
     safeParse(localStorage.getItem(STORE))
   );
   function safeParse(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
@@ -328,7 +328,11 @@
           : '공유 창에서 “👉 이 탭을 선택하세요” 탭을 고르고 “탭 오디오도 공유”를 켠 뒤 [공유]를 눌러 주세요.', '');
         break;
       case 'connected':
-        setStatus('✅ 연결됨 — 키를 바꿔 보세요!', 'ok');
+        if (extra && extra.audioState && extra.audioState !== 'running') {
+          setStatus('연결됐지만 엔진 창의 소리가 꺼져 있어요. 엔진 창의 “🔊 소리 켜기”를 눌러 주세요.', 'err');
+        } else {
+          setStatus('✅ 연결됨 — 키를 바꿔 보세요!', 'ok');
+        }
         break;
       case 'cancelled':
         setStatus('공유가 취소됐어요. “🔗 오디오 연결”로 다시 연결할 수 있어요.', 'err');
@@ -375,7 +379,26 @@
     $('disconnectTab').classList.toggle('hidden', !connected);
   }
 
+  $('scYes').onclick = () => {
+    $('soundCheck').classList.add('hidden');
+    settings.inPageOk = true;
+    save();
+    setStatus('✅ 연결됨 (같은 창 모드) — 키를 바꿔 보세요!', 'ok');
+  };
+  // 안 들리면: 같은 창 모드를 끄고, 이 클릭으로 바로 엔진 창 연결
+  $('scNo').onclick = () => {
+    $('soundCheck').classList.add('hidden');
+    stopInPage(false);
+    settings.inPage = false;
+    save();
+    render();
+    if (startEngine('app')) {
+      setStatus('이 Chrome은 같은 창 모드에서 소리가 꺼져요. 엔진 창 방식으로 바꿨어요 — 공유 창에서 “👉 이 탭을 선택하세요” 탭을 고르세요.', '');
+    }
+  };
+
   function stopInPage(showMsg) {
+    $('soundCheck').classList.add('hidden');
     if (inPageSource) { try { inPageSource.disconnect(); } catch { /* ignore */ } }
     if (inPageStream) inPageStream.getTracks().forEach((t) => t.stop());
     const was = !!inPageStream;
@@ -449,7 +472,13 @@
       if (inPageStream === stream) stopInPage(true);
     }));
     setConnectedUi(true);
-    setStatus('✅ 연결됨 (같은 창 모드 · 실험). 소리가 두 번 들리거나 안 들리면 “같은 창 모드”를 끄고 다시 연결하세요.', 'ok');
+    if (settings.inPageOk) {
+      setStatus('✅ 연결됨 (같은 창 모드) — 키를 바꿔 보세요!', 'ok');
+    } else {
+      // 스피커로 실제 소리가 나는지는 페이지가 알 수 없으므로 사용자에게 한 번 확인
+      setStatus('✅ 연결됨 (같은 창 모드 · 실험)', 'ok');
+      $('soundCheck').classList.remove('hidden');
+    }
   }
 
   function isConnected() {
