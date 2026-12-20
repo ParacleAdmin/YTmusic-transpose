@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>🎛️ 키 변환 엔진</title>
+  <link rel="stylesheet" href="style.css" />
+  <style>
+    body { display: flex; min-height: 100vh; align-items: center; justify-content: center; }
+    .engine { max-width: 520px; padding: 20px; text-align: center; }
+    .engine h1 { font-size: 1.2rem; margin: 0 0 10px; }
+    .engine .big { font-size: 1.05rem; margin: 0 0 14px; }
+    .engine .pick { display: inline-block; background: #232835; border: 1px solid var(--accent);
+                    border-radius: 8px; padding: 2px 8px; color: var(--text); }
+    .engine ol { text-align: left; color: var(--muted); padding-left: 20px; margin: 0 0 16px; }
+    .engine ol b { color: var(--text); }
+    .engine .ok { color: var(--ok); font-weight: 700; }
+    .engine .row { justify-content: center; }
+  </style>
+</head>
+<body>
+  <main class="engine">
+    <h1>🎛️ 키 변환 엔진</h1>
+
+    <div id="vWaiting">
+      <p class="big">지금 뜬 공유 창에서:</p>
+      <ol>
+        <li><b>Chrome 탭</b>을 누르고</li>
+        <li id="pickLine"><span class="pick">👉 이 탭을 선택하세요</span> 탭을 고른 뒤</li>
+        <li><b>“탭 오디오도 공유”</b>를 켜고 <b>공유</b>를 누르세요.</li>
+      </ol>
+    </div>
+
+    <div id="vRetry" class="hidden">
+      <p id="retryMsg" class="big">공유가 취소됐어요.</p>
+      <button id="retry" class="btn primary">🔗 탭 선택하기</button>
+    </div>
+
+    <div id="vConnected" class="hidden">
+      <p class="big ok">✅ 변환 중</p>
+      <p class="hint">이 창은 <b>최소화</b>해도 돼요. 닫으면 변환이 멈춰요.<br>키 조절은 메인 화면에서 하세요.</p>
+      <div class="row">
+        <button id="other" class="btn small">다른 탭 선택</button>
+        <button id="stop" class="btn small">변환 끝내기</button>
+      </div>
+    </div>
+  </main>
+
+  <script>
+  (() => {
+    'use strict';
+    const $ = (id) => document.getElementById(id);
+    const STORE = 'yt-transpose-settings';
+    const channel = new BroadcastChannel('yt-transpose');
+    const target = new URLSearchParams(location.search).get('target') || 'app';
+
+    if (target === 'youtube') {
+      $('pickLine').innerHTML = '방금 연 <b>유튜브 탭</b>을 고른 뒤';
+    }
+
+    let settings = readSettings();
+    function readSettings() {
+      try { return Object.assign({ semi: 0, cents: 0, volume: 100, quality: '2048,4', bypass: false }, JSON.parse(localStorage.getItem(STORE)) || {}); }
+      catch { return { semi: 0, cents: 0, volume: 100, quality: '2048,4', bypass: false }; }
+    }
+    const pitchRatio = () => Math.pow(2, (settings.semi + settings.cents / 100) / 12);
+    const quality = () => settings.quality.split(',').map(Number);
+
+    // ----- 오디오 (이 창에서 소리가 나므로 캡처한 탭의 음소거에 영향받지 않음) -----
+    const ctx = new AudioContext({ latencyHint: 'interactive' });
+    let node = null;
+    let gain = null;
+    const audioReady = ctx.audioWorklet.addModule('pitch-worklet.js').then(() => {
+      const [fftSize, osamp] = quality();
+      node = new AudioWorkletNode(ctx, 'pitch-shift-processor', {
+        outputChannelCount: [2],
+        processorOptions: { pitch: pitchRatio(), fftSize, osamp, bypass: !!settings.bypass },
+      });
+      gain = ctx.createGain();
+      gain.gain.value = settings.volume / 100;
+      node.connect(gain).connect(ctx.destination);
+    });
+
+    function applySettings(s) {
+      const prevQ = settings.quality;
+      settings = Object.assign(settings, s);
+      if (!node) return;
+      const msg = { pitch: pitchRatio(), bypass: !!settings.bypass };
+      if (settings.quality !== prevQ) {
+        const [fftSize, osamp] = quality();
+        msg.fftSize = fftSize;
+        msg.osamp = osamp;
+      }
+      node.port.postMessage(msg);
+      gain.gain.setTargetAtTime(settings.volume / 100, ctx.currentTime, 0.02);
+    }
+
+    // ----- 탭 캡처 -----
+    let stream = null;
+    let source = null;
+    let picking = false;
+
+    function send(state, extra) {
+      channel.postMessage(Object.assign({ from: 'engine', type: 'status', state, target }, extra || {}));
+    }
+
+    function show(view) {
+      ['vWaiting', 'vRetry', 'vConnected'].forEach((v) => $(v).classList.toggle('hidden', v !== view));
+    }
+
+    function stopCapture() {
+      if (source) { try { source.disconnect(); } catch (_) {} }
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+      source = null;
+      stream = null;
+    }
+
+    async function pick() {
+      if (picking) return;
+      picking = true;
+      show('vWaiting');
+      send('waiting');
+      let s;
+      try {
+        s = await navigator.mediaDevices.getDisplayMedia({
+          video: { displaySurface: 'browser', frameRate: { ideal: 1, max: 5 } },
+          audio: {
+            suppressLocalAudioPlayback: true, // 원본 탭 소리 끄기 (Chrome 109+)
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+          },
+          preferCurrentTab: false,
+          selfBrowserSurface: 'exclude',
+          surfaceSwitching: 'include',
+          systemAudio: 'exclude',
+          monitorTypeSurfaces: 'exclude',
+        });
+      } catch (err) {
+        picking = false;
+        const cancelled = err && err.name === 'NotAllowedError';
+        $('retryMsg').textContent = cancelled ? '공유가 취소됐어요.' : '연결 실패: ' + (err && err.message ? err.message : err);
+        show('vRetry');
+        send(cancelled ? 'cancelled' : 'error', { message: err && err.message });
+        return;
+      }
+      picking = false;
+
+      if (s.getAudioTracks().length === 0) {
+        s.getTracks().forEach((t) => t.stop());
+        $('retryMsg').textContent = '오디오가 없어요. “탭 오디오도 공유”를 켜고 다시 골라 주세요.';
+        show('vRetry');
+        send('noaudio');
+        return;
+      }
+
+      await audioReady;
+      if (ctx.state !== 'running') { try { await ctx.resume(); } catch (_) {} }
+      stopCapture();
+      stream = s;
+      source = ctx.createMediaStreamSource(new MediaStream(s.getAudioTracks()));
+      source.connect(node);
+      s.getTracks().forEach((t) => t.addEventListener('ended', () => {
+        if (stream !== s) return;
+        stopCapture();
+        $('retryMsg').textContent = '공유가 끝났어요.';
+        show('vRetry');
+        send('ended');
+      }));
+
+      show('vConnected');
+      send('connected', { audioState: ctx.state });
+      try { window.resizeTo(400, 300); } catch (_) {}
+    }
+
+    $('retry').onclick = () => { ctx.resume(); pick(); };
+    $('other').onclick = () => { ctx.resume(); pick(); };
+    $('stop').onclick = () => { stopCapture(); send('closed'); window.close(); };
+
+    channel.onmessage = (e) => {
+      const d = e.data || {};
+      if (d.from !== 'app') return;
+      if (d.type === 'settings') applySettings(d.settings || {});
+      else if (d.type === 'reselect') pick();
+      else if (d.type === 'stop') { stopCapture(); send('closed'); window.close(); }
+      else if (d.type === 'ping') send(stream ? 'connected' : (picking ? 'waiting' : 'idle'));
+    };
+
+    window.addEventListener('pagehide', () => { stopCapture(); send('closed'); });
+
+    // 진단용 (개발자 도구에서 확인)
+    window.__engine = { ctx, output: () => gain, state: () => (stream ? 'connected' : picking ? 'waiting' : 'idle') };
+
+    // 창이 열리자마자 공유 창 띄우기
+    pick();
+  })();
+  </script>
+</body>
+</html>
